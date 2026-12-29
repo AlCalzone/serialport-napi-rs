@@ -10,7 +10,7 @@ crate-type = ["cdylib"]
 [dependencies]
 napi-derive = { version = "3.7" }
 napi = { version = "3.16", default-features = false, features = [
-    "napi10",
+    "napi9",
     "dyn-symbols",
     "tokio_rt",
     "tokio_macros",
