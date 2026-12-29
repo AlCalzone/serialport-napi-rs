@@ -146,6 +146,8 @@ jobs:
                       target: x86_64-apple-darwin
                       architecture: x64
                 node:
+                    - "20"
+                    - "22"
                     - "24"
                     - "26"
         runs-on: ${{ matrix.settings.host }}
@@ -172,6 +174,11 @@ jobs:
               run: ls -R .
               shell: bash
 
+            # Node.js 20 cannot run TypeScript files
+            - name: Compile tests
+              if: ${{ matrix.node == '20' }}
+              run: yarn tsc --noEmit false
+
             - name: Test bindings
               run: yarn test
     test-linux-binding:
@@ -187,6 +194,8 @@ jobs:
                     - aarch64-unknown-linux-gnu
                     - aarch64-unknown-linux-musl
                 node:
+                    - "20"
+                    - "22"
                     - "24"
                     - "26"
         runs-on: ${{ contains(matrix.target, 'aarch64') && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
@@ -232,6 +241,11 @@ jobs:
             - name: List packages
               run: ls -R .
               shell: bash
+
+            # Node.js 20 cannot run TypeScript files
+            - name: Compile tests
+              if: ${{ matrix.node == '20' }}
+              run: yarn tsc --noEmit false
 
             - name: Test bindings
               uses: tj-actions/docker-run@1d25a677da8f1243a138dc5db21e307e92986ffe # v2.2.1
