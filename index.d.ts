@@ -78,6 +78,13 @@ export interface NativeSerialPortOptions {
      */
     dtrOnOpen?: boolean;
     /**
+     * Set whether data terminal ready (DTR) is dropped when the last handle to the device is closed.
+     * The setting stays on the device after closing.
+     *
+     * If not defined, preserve the current setting of the device. Has no effect on Windows.
+     */
+    hupcl?: boolean;
+    /**
      * Capacity of the bounded mpsc channel used to send commands to the port.
      *
      * Defaults to 16.

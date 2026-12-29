@@ -64,6 +64,11 @@ pub struct NativeSerialPortOptions {
     ///
     /// If not defined, preserve the state of data terminal ready (DTR) when opening the device.
     pub dtr_on_open: Option<bool>,
+    /// Set whether data terminal ready (DTR) is dropped when the last handle to the device is closed.
+    /// The setting stays on the device after closing.
+    ///
+    /// If not defined, preserve the current setting of the device. Has no effect on Windows.
+    pub hupcl: Option<bool>,
     /// Capacity of the bounded mpsc channel used to send commands to the port.
     ///
     /// Defaults to 16.
@@ -115,6 +120,13 @@ impl NativeSerialPort {
         let mut stream = builder
             .open_native_async()
             .map_err(|error| generic_error(format!("failed to open serial port: {error}")))?;
+
+        #[cfg(unix)]
+        if let Some(hupcl) = config.hupcl {
+            set_hupcl(&mut stream, hupcl, config.baud_rate)
+                .map_err(|error| generic_error(format!("failed to set hupcl: {error}")))?;
+        }
+
         let (command_tx, mut command_rx) = mpsc::channel(config.command_channel_capacity as usize);
         let closed = Arc::new(AtomicBool::new(false));
 
@@ -303,6 +315,46 @@ impl Drop for NativeSerialPort {
     }
 }
 
+#[cfg(unix)]
+fn set_hupcl(
+    stream: &mut tokio_serial::SerialStream,
+    enabled: bool,
+    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))] baud_rate: u32,
+) -> std::io::Result<()> {
+    use std::{io::Error, mem::MaybeUninit, os::fd::AsRawFd};
+
+    let fd = stream.as_raw_fd();
+    let mut termios = MaybeUninit::<libc::termios>::uninit();
+
+    if unsafe { libc::tcgetattr(fd, termios.as_mut_ptr()) } != 0 {
+        return Err(Error::last_os_error());
+    }
+
+    let mut termios = unsafe { termios.assume_init() };
+
+    if enabled {
+        termios.c_cflag |= libc::HUPCL;
+    } else {
+        termios.c_cflag &= !libc::HUPCL;
+    }
+
+    // macOS rejects non-standard baud rates in tcsetattr
+    #[cfg(target_os = "macos")]
+    unsafe {
+        libc::cfsetspeed(&mut termios, libc::B9600);
+    }
+
+    if unsafe { libc::tcsetattr(fd, libc::TCSANOW, &termios) } != 0 {
+        return Err(Error::last_os_error());
+    }
+
+    // Restore the baud rate after the placeholder above
+    #[cfg(target_os = "macos")]
+    stream.set_baud_rate(baud_rate)?;
+
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct SerialConfig {
     baud_rate: u32,
@@ -311,6 +363,8 @@ struct SerialConfig {
     stop_bits: tokio_serial::StopBits,
     flow_control: tokio_serial::FlowControl,
     dtr_on_open: Option<bool>,
+    #[cfg_attr(not(unix), allow(dead_code))]
+    hupcl: Option<bool>,
     command_channel_capacity: usize,
 }
 
@@ -322,6 +376,7 @@ fn serial_config(options: Option<NativeSerialPortOptions>) -> Result<SerialConfi
         stop_bits: None,
         flow_control: None,
         dtr_on_open: None,
+        hupcl: None,
         command_channel_capacity: None,
     });
     let data_bits = match options.data_bits.unwrap_or(8) {
@@ -398,6 +453,7 @@ fn serial_config(options: Option<NativeSerialPortOptions>) -> Result<SerialConfi
         stop_bits,
         flow_control,
         dtr_on_open: options.dtr_on_open,
+        hupcl: options.hupcl,
         command_channel_capacity,
     })
 }
@@ -478,6 +534,7 @@ mod tests {
             stop_bits: None,
             flow_control: None,
             dtr_on_open: None,
+            hupcl: None,
             command_channel_capacity: None,
         }
     }
@@ -492,6 +549,7 @@ mod tests {
         assert_eq!(config.stop_bits, tokio_serial::StopBits::One);
         assert_eq!(config.flow_control, tokio_serial::FlowControl::None);
         assert_eq!(config.dtr_on_open, None);
+        assert_eq!(config.hupcl, None);
         assert_eq!(config.command_channel_capacity, 16);
     }
 
@@ -504,6 +562,7 @@ mod tests {
             stop_bits: Some(2),
             flow_control: Some("hardware".into()),
             dtr_on_open: Some(true),
+            hupcl: Some(false),
             command_channel_capacity: Some(128),
         }))
         .unwrap();
@@ -514,6 +573,7 @@ mod tests {
         assert_eq!(config.stop_bits, tokio_serial::StopBits::Two);
         assert_eq!(config.flow_control, tokio_serial::FlowControl::Hardware);
         assert_eq!(config.dtr_on_open, Some(true));
+        assert_eq!(config.hupcl, Some(false));
         assert_eq!(config.command_channel_capacity, 128);
     }
 

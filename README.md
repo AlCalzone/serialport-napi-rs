@@ -24,6 +24,7 @@ const port = await NativeSerialPort.open(
         stopBits: 1,
         flowControl: "none",
         dtrOnOpen: undefined,
+        hupcl: undefined,
         commandChannelCapacity: 16,
     },
     (error, data) => {

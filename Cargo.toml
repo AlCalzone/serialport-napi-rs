@@ -19,6 +19,9 @@ napi = { version = "3.16", default-features = false, features = [
 ] }
 tokio-serial = "5"
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [build-dependencies]
 napi-build = { version = "2" }
 

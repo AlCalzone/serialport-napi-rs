@@ -384,6 +384,7 @@ dependencies = [
 name = "serialport_napi_rs"
 version = "0.0.0"
 dependencies = [
+ "libc",
  "napi",
  "napi-build",
  "napi-derive",

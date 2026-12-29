@@ -168,3 +168,40 @@ test("exchanges data", { skip: !hasSocat }, async (t: TestContext) => {
     t.assert.equal(deviceReadError, undefined);
     t.assert.equal(closing, false);
 });
+
+test("sets and preserves hupcl", { skip: !hasSocat || process.platform !== "linux" }, async (t: TestContext) => {
+    const dir = mkdtempSync(join(tmpdir(), "serial-"));
+    const portA = join(dir, "a");
+    const portB = join(dir, "b");
+    const socat = spawn("socat", [`pty,link=${portA},raw,echo=0`, `pty,link=${portB},raw,echo=0`]);
+
+    t.after(async () => {
+        if (socat.exitCode === null && socat.signalCode === null) {
+            socat.kill();
+            await once(socat, "exit");
+        }
+
+        rmSync(dir, { recursive: true, force: true });
+    });
+
+    while (!existsSync(portA) || !existsSync(portB)) {
+        await delay(20);
+    }
+
+    const cases = [
+        [true, "hupcl"],
+        [undefined, "hupcl"],
+        [false, "-hupcl"],
+        [undefined, "-hupcl"],
+    ] as const;
+
+    for (const [hupcl, expected] of cases) {
+        const serial = await NativeSerialPort.open(portA, { baudRate: 250000, hupcl }, noop);
+        await serial.close();
+
+        const settings = spawnSync("stty", ["-a", "-F", portA], { encoding: "utf8" }).stdout;
+
+        t.assert.equal(settings.match(/-?hupcl/)?.[0], expected);
+        t.assert.match(settings, /speed 250000 baud/);
+    }
+});
